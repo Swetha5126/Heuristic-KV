@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import json
 import math
+import hashlib
 import struct
 from typing import Any, Mapping
 import zlib
@@ -226,6 +227,8 @@ def encode(tensor: torch.Tensor) -> EncodedTensor:
     residual_array = np.bitwise_xor(original_bits, base_bits)
     residual_bytes = residual_array.tobytes(order="C")
     codec, compressed_residual = _compress_residual(residual_bytes)
+    residual_checksum = hashlib.sha256(compressed_residual).hexdigest()
+    residual_xor_checksum = hashlib.sha256(residual_bytes).hexdigest()
     return EncodedTensor(
         packed_int4=quantized.packed_values,
         scale=quantized.scale,
@@ -237,6 +240,8 @@ def encode(tensor: torch.Tensor) -> EncodedTensor:
         metadata={
             "quantization": "symmetric-linear-int4-v1",
             "residual": "xor-fp16-u16-v1",
+            "residual_sha256": residual_checksum,
+            "residual_uncompressed_sha256": residual_xor_checksum,
         },
     )
 
@@ -245,6 +250,12 @@ def decode(encoded: EncodedTensor) -> torch.Tensor:
     """Restore the original FP16 tensor bit-for-bit on CPU."""
     if not isinstance(encoded, EncodedTensor):
         raise TypeError("encoded must be an EncodedTensor")
+
+    residual_sha256 = encoded.metadata.get("residual_sha256")
+    if residual_sha256 is not None:
+        actual = hashlib.sha256(encoded.residual).hexdigest()
+        if not isinstance(residual_sha256, str) or actual != residual_sha256:
+            raise ValueError("compressed residual checksum mismatch")
 
     quantized = QuantizedTensor(
         packed_values=encoded.packed_int4,
@@ -256,6 +267,11 @@ def decode(encoded: EncodedTensor) -> torch.Tensor:
         base.view(torch.uint16).numpy().astype("<u2", copy=False).reshape(-1)
     )
     residual = _decompress_residual(encoded)
+    uncompressed_sha256 = encoded.metadata.get("residual_uncompressed_sha256")
+    if uncompressed_sha256 is not None:
+        actual = hashlib.sha256(residual).hexdigest()
+        if not isinstance(uncompressed_sha256, str) or actual != uncompressed_sha256:
+            raise ValueError("decompressed residual checksum mismatch")
     residual_bits = np.frombuffer(residual, dtype="<u2")
     restored_bits = np.bitwise_xor(base_bits, residual_bits).astype(
         np.uint16, copy=True

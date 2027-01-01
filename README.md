@@ -1,9 +1,15 @@
 # TypeKV
 
+**Team:** Heuristic  
+**Samsung SIC GenAI Hackathon | Problem 1**
+
 TypeKV is a prototype for reversible KV-cache compression in multi-turn
 agentic workflows.
 
-## Day 1: reversible FP16 codec
+The implementation combines deterministic semantic tagging, precision-aware
+block routing, signed INT4 quantization, and compressed XOR residual encoding.
+Every FP16 token position is retained, and exact mode reconstructs the original
+`uint16` FP16 bit patterns.
 
 The CPU-side codec quantizes an FP16 tensor to signed INT4, packs two values per
 byte, dequantizes that representation, then stores a compressed XOR residual
@@ -31,8 +37,37 @@ size. Inspect `encoded.compressed_residual_size_bytes` and
 `encoded.serialized_size_bytes` for actual residual and full artifact sizes.
 This CPU-side prototype does not yet demonstrate GPU memory savings.
 
-Run the tests with:
+## Installation
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[test]"
+pip install streamlit pandas matplotlib
+```
+
+## Run tests
 
 ```bash
 pytest -v
 ```
+
+## Run dashboard
+
+```bash
+streamlit run demo/app.py
+```
+
+## Benchmark
+
+```bash
+python -m benchmarks.results
+```
+
+## Limitations
+
+- CPU reference implementation; no CUDA/GPU memory management.
+- Residual compression is data-dependent and may increase storage.
+- Fast mode is approximate, not mathematically lossless.
+- Semantic tagging is rule-based, not a trained model.
+- No benchmark target is presented as guaranteed.
